@@ -1,12 +1,544 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ja">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>My Website</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>sz</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.js"></script>
+  <script src="config.js"></script>
+  <style>
+    body { font-family: 'Menlo', 'Monaco', 'Courier New', monospace; }
+    .spin { animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .fade-in { animation: fadeIn 0.15s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+    input::placeholder { color: #4b5563; }
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #374151; border-radius: 2px; }
+  </style>
 </head>
-<body>
-    <h1>Welcome to My Website!</h1>
-    <p>This is a simple GitHub Pages website.</p>
+<body class="bg-gray-950 text-gray-100 min-h-screen">
+
+<div id="app"></div>
+
+<script>
+// ============================================================
+// State
+// ============================================================
+let sb = null;
+
+function isConfigured() {
+  return window.SZ_CONFIG &&
+    window.SZ_CONFIG.supabaseUrl !== 'YOUR_SUPABASE_URL' &&
+    window.SZ_CONFIG.supabaseKey !== 'YOUR_SUPABASE_ANON_KEY';
+}
+
+function initSupabase() {
+  if (!sb && isConfigured()) {
+    sb = window.supabase.createClient(
+      window.SZ_CONFIG.supabaseUrl,
+      window.SZ_CONFIG.supabaseKey
+    );
+  }
+  return sb;
+}
+
+// ============================================================
+// Router / Render
+// ============================================================
+const $app = () => document.getElementById('app');
+
+function render(html) {
+  $app().innerHTML = `<div class="fade-in">${html}</div>`;
+}
+
+// ============================================================
+// Views
+// ============================================================
+
+function viewSetup() {
+  render(`
+    <div class="min-h-screen flex items-center justify-center p-4">
+      <div class="w-full max-w-md">
+        <div class="mb-8 text-center">
+          <h1 class="text-3xl font-bold text-white">sz</h1>
+          <p class="text-gray-500 text-sm mt-1">URL Shortener + Analytics</p>
+        </div>
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-6">
+          <h2 class="font-bold text-sm text-gray-300 mb-4">セットアップ</h2>
+          <p class="text-gray-500 text-xs mb-5 leading-relaxed">
+            <code class="text-blue-400">config.js</code> を編集して Supabase の URL と Anon Key を設定してください。<br>
+            設定後、このページをリロードすると使えるようになります。
+          </p>
+          <div class="bg-gray-800 rounded-xl p-4 text-xs text-gray-400 space-y-2 leading-relaxed">
+            <p class="text-gray-200 font-bold">手順</p>
+            <p>1. <a href="https://supabase.com" target="_blank" class="text-blue-400 hover:underline">supabase.com</a> でプロジェクト作成</p>
+            <p>2. SQL Editor で <code>supabase/schema.sql</code> を実行</p>
+            <p>3. Authentication → Users でアカウント作成</p>
+            <p>4. Project Settings → API から URL と anon key をコピー</p>
+            <p>5. <code class="text-yellow-400">config.js</code> を編集して commit &amp; push</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function viewLogin(errMsg = '') {
+  render(`
+    <div class="min-h-screen flex items-center justify-center p-4">
+      <div class="w-full max-w-sm">
+        <div class="mb-8 text-center">
+          <h1 class="text-3xl font-bold text-white">sz</h1>
+          <p class="text-gray-600 text-sm mt-1">URL Shortener + Analytics</p>
+        </div>
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+          ${errMsg ? `<p class="text-red-400 text-xs bg-red-950 border border-red-900 rounded-lg px-3 py-2">${errMsg}</p>` : ''}
+          <div>
+            <label class="text-xs text-gray-500 block mb-1.5">メールアドレス</label>
+            <input id="i-email" type="email" autocomplete="email"
+              class="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-blue-500 transition-colors">
+          </div>
+          <div>
+            <label class="text-xs text-gray-500 block mb-1.5">パスワード</label>
+            <input id="i-pw" type="password" autocomplete="current-password"
+              class="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-blue-500 transition-colors"
+              onkeydown="if(event.key==='Enter') actionLogin()">
+          </div>
+          <button onclick="actionLogin()"
+            class="w-full bg-blue-600 hover:bg-blue-500 active:bg-blue-700 rounded-xl py-2.5 text-sm font-medium transition-colors">
+            ログイン
+          </button>
+        </div>
+      </div>
+    </div>
+  `);
+  document.getElementById('i-email').focus();
+}
+
+function viewRedirect(url) {
+  render(`
+    <div class="min-h-screen flex items-center justify-center p-4">
+      <div class="text-center">
+        <div class="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full spin mx-auto mb-4"></div>
+        <p class="text-gray-400 text-sm">リダイレクト中...</p>
+        ${url ? `<p class="text-gray-600 text-xs mt-2 max-w-xs mx-auto break-all">${url}</p>` : ''}
+      </div>
+    </div>
+  `);
+}
+
+function viewNotFound() {
+  render(`
+    <div class="min-h-screen flex items-center justify-center p-4">
+      <div class="text-center">
+        <p class="text-5xl mb-4">404</p>
+        <p class="text-gray-400 text-sm">リンクが見つかりません</p>
+        <a href="${window.location.origin + window.location.pathname}"
+          class="inline-block mt-4 text-xs text-blue-400 hover:underline">← ホームへ</a>
+      </div>
+    </div>
+  `);
+}
+
+async function viewDashboard() {
+  const { data: links, error } = await sb
+    .from('links')
+    .select('id, short_code, long_url, title, created_at, clicks(count)')
+    .order('created_at', { ascending: false });
+
+  if (error) { viewLogin(error.message); return; }
+
+  const base = window.location.origin + window.location.pathname;
+  const totalClicks = (links || []).reduce((s, l) => s + (l.clicks?.[0]?.count ?? 0), 0);
+
+  const linkRows = (links || []).length === 0
+    ? `<p class="text-gray-600 text-sm text-center py-12">まだリンクがありません</p>`
+    : (links || []).map(l => {
+        const shortUrl = `${base}?c=${l.short_code}`;
+        const clicks = l.clicks?.[0]?.count ?? 0;
+        return `
+          <div class="flex items-center gap-3 px-4 py-3 hover:bg-gray-900/50 transition-colors group rounded-xl cursor-default">
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-2 mb-0.5">
+                <span class="text-blue-400 text-sm font-bold">${escHtml(l.short_code)}</span>
+                <button onclick="copyToClipboard('${escAttr(shortUrl)}', this)"
+                  class="opacity-0 group-hover:opacity-100 transition-opacity text-gray-600 hover:text-gray-300"
+                  title="コピー">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                  </svg>
+                </button>
+                ${l.title ? `<span class="text-gray-400 text-xs truncate">${escHtml(l.title)}</span>` : ''}
+              </div>
+              <p class="text-gray-600 text-xs truncate">${escHtml(l.long_url)}</p>
+            </div>
+            <div class="shrink-0 flex items-center gap-3">
+              <button onclick="viewAnalytics('${l.id}', '${escAttr(l.short_code)}')"
+                class="text-right hover:text-blue-400 transition-colors">
+                <div class="text-xl font-bold leading-none">${clicks}</div>
+                <div class="text-gray-600 text-xs">clicks</div>
+              </button>
+              <button onclick="actionDelete('${l.id}')"
+                class="opacity-0 group-hover:opacity-100 transition-opacity text-gray-700 hover:text-red-400"
+                title="削除">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+  render(`
+    <div class="max-w-2xl mx-auto px-4 py-8">
+
+      <!-- Header -->
+      <div class="flex items-center justify-between mb-8">
+        <div>
+          <h1 class="text-2xl font-bold">sz</h1>
+          <p class="text-gray-600 text-xs mt-0.5">${totalClicks} total clicks · ${(links || []).length} links</p>
+        </div>
+        <button onclick="actionLogout()" class="text-xs text-gray-600 hover:text-gray-300 transition-colors">
+          ログアウト
+        </button>
+      </div>
+
+      <!-- Create form -->
+      <div class="bg-gray-900 border border-gray-800 rounded-2xl p-4 mb-6">
+        <div class="flex gap-2 flex-wrap sm:flex-nowrap">
+          <input id="i-url" type="url" placeholder="短縮したいURL (https://...)"
+            class="flex-1 min-w-0 bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-blue-500 transition-colors"
+            onkeydown="if(event.key==='Enter') actionCreate()">
+          <input id="i-code" type="text" placeholder="カスタムコード"
+            class="w-36 bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-blue-500 transition-colors"
+            onkeydown="if(event.key==='Enter') actionCreate()">
+          <button id="btn-create" onclick="actionCreate()"
+            class="shrink-0 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 rounded-xl px-5 py-2.5 text-sm font-medium transition-colors">
+            短縮
+          </button>
+        </div>
+        <div id="create-feedback" class="hidden mt-3 flex items-center gap-2">
+          <input id="created-url" type="text" readonly
+            class="flex-1 bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-sm text-blue-300 outline-none cursor-text">
+          <button onclick="copyToClipboard(document.getElementById('created-url').value, this)"
+            class="shrink-0 text-xs text-gray-400 hover:text-white border border-gray-700 hover:border-gray-500 rounded-lg px-3 py-1.5 transition-colors">
+            コピー
+          </button>
+        </div>
+      </div>
+
+      <!-- Links list -->
+      <div class="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden">
+        ${linkRows}
+      </div>
+
+    </div>
+  `);
+}
+
+async function viewAnalytics(linkId, shortCode) {
+  const [clicksRes, recentRes] = await Promise.all([
+    sb.from('clicks').select('clicked_at').eq('link_id', linkId).order('clicked_at'),
+    sb.from('clicks').select('clicked_at, referrer').eq('link_id', linkId)
+      .order('clicked_at', { ascending: false }).limit(50)
+  ]);
+
+  const allClicks = clicksRes.data || [];
+  const recent = recentRes.data || [];
+  const total = allClicks.length;
+
+  // Aggregate by day (last 30 days)
+  const buckets = {};
+  const today = new Date();
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(d.getDate() - i);
+    buckets[d.toISOString().slice(0, 10)] = 0;
+  }
+  allClicks.forEach(c => {
+    const day = c.clicked_at.slice(0, 10);
+    if (day in buckets) buckets[day]++;
+  });
+
+  const chartLabels = Object.keys(buckets).map(d => {
+    const [, m, dd] = d.split('-');
+    return `${m}/${dd}`;
+  });
+  const chartData = Object.values(buckets);
+
+  // Referrer breakdown
+  const refMap = {};
+  recent.forEach(c => {
+    const ref = c.referrer ? new URL(c.referrer).hostname : '直接';
+    refMap[ref] = (refMap[ref] || 0) + 1;
+  });
+  const topRefs = Object.entries(refMap)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8);
+
+  const recentRows = recent.length === 0
+    ? `<p class="text-gray-600 text-sm py-4 text-center">まだクリックがありません</p>`
+    : recent.map(c => `
+        <div class="flex items-center justify-between py-2 border-b border-gray-800 last:border-0 text-xs gap-4">
+          <span class="text-gray-500 shrink-0">${formatDate(c.clicked_at)}</span>
+          <span class="text-gray-400 truncate text-right">${c.referrer ? escHtml(tryHostname(c.referrer)) : '直接'}</span>
+        </div>
+      `).join('');
+
+  render(`
+    <div class="max-w-2xl mx-auto px-4 py-8">
+
+      <!-- Header -->
+      <div class="flex items-center gap-3 mb-8">
+        <button onclick="viewDashboard()"
+          class="text-gray-600 hover:text-white transition-colors">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+          </svg>
+        </button>
+        <div>
+          <h2 class="text-xl font-bold text-blue-400">${escHtml(shortCode)}</h2>
+          <p class="text-gray-600 text-xs">Analytics</p>
+        </div>
+      </div>
+
+      <!-- Stats cards -->
+      <div class="grid grid-cols-3 gap-3 mb-6">
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-4">
+          <p class="text-3xl font-bold">${total}</p>
+          <p class="text-gray-500 text-xs mt-1">総クリック数</p>
+        </div>
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-4">
+          <p class="text-3xl font-bold">${chartData.slice(-7).reduce((s, v) => s + v, 0)}</p>
+          <p class="text-gray-500 text-xs mt-1">過去7日間</p>
+        </div>
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-4">
+          <p class="text-3xl font-bold">${chartData.slice(-1)[0] ?? 0}</p>
+          <p class="text-gray-500 text-xs mt-1">今日</p>
+        </div>
+      </div>
+
+      <!-- Click chart -->
+      <div class="bg-gray-900 border border-gray-800 rounded-2xl p-4 mb-6">
+        <p class="text-xs text-gray-500 mb-4">クリック推移 (30日)</p>
+        <canvas id="chart-clicks" height="180"></canvas>
+      </div>
+
+      <!-- Referrers + Recent clicks (2 col on desktop) -->
+      <div class="grid sm:grid-cols-2 gap-4">
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-4">
+          <p class="text-xs text-gray-500 mb-3">流入元</p>
+          ${topRefs.length === 0
+            ? '<p class="text-gray-600 text-sm py-2">データなし</p>'
+            : topRefs.map(([ref, cnt]) => `
+                <div class="flex items-center justify-between py-1.5 border-b border-gray-800 last:border-0 text-xs">
+                  <span class="text-gray-300 truncate">${escHtml(ref)}</span>
+                  <span class="text-gray-500 ml-2 shrink-0">${cnt}</span>
+                </div>
+              `).join('')
+          }
+        </div>
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-4">
+          <p class="text-xs text-gray-500 mb-3">最近のクリック</p>
+          ${recentRows}
+        </div>
+      </div>
+
+    </div>
+  `);
+
+  // Draw chart
+  const ctx = document.getElementById('chart-clicks').getContext('2d');
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: chartLabels,
+      datasets: [{
+        data: chartData,
+        backgroundColor: 'rgba(59,130,246,0.5)',
+        borderColor: 'rgb(59,130,246)',
+        borderWidth: 1,
+        borderRadius: 3,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false }, tooltip: { callbacks: {
+        title: (items) => items[0].label,
+        label: (item) => ` ${item.raw} clicks`
+      }}},
+      scales: {
+        x: {
+          grid: { color: 'rgba(255,255,255,0.04)' },
+          ticks: { color: '#6b7280', font: { size: 10 }, maxTicksLimit: 10 }
+        },
+        y: {
+          grid: { color: 'rgba(255,255,255,0.04)' },
+          ticks: { color: '#6b7280', font: { size: 10 }, stepSize: 1, precision: 0 },
+          beginAtZero: true
+        }
+      }
+    }
+  });
+}
+
+// ============================================================
+// Actions
+// ============================================================
+async function actionLogin() {
+  const email = document.getElementById('i-email').value.trim();
+  const pw = document.getElementById('i-pw').value;
+  if (!email || !pw) return;
+  const { data, error } = await sb.auth.signInWithPassword({ email, password: pw });
+  if (error) { viewLogin(error.message); return; }
+  await viewDashboard();
+}
+
+async function actionLogout() {
+  await sb.auth.signOut();
+  viewLogin();
+}
+
+async function actionCreate() {
+  const urlInput = document.getElementById('i-url');
+  const codeInput = document.getElementById('i-code');
+  const url = urlInput.value.trim();
+  if (!url) { urlInput.focus(); return; }
+
+  const btn = document.getElementById('btn-create');
+  btn.disabled = true;
+  btn.textContent = '...';
+
+  const code = codeInput.value.trim() || randomCode();
+  const { data, error } = await sb.from('links').insert({
+    short_code: code,
+    long_url: url,
+  }).select().single();
+
+  btn.disabled = false;
+  btn.textContent = '短縮';
+
+  if (error) {
+    alert('エラー: ' + error.message);
+    return;
+  }
+
+  const base = window.location.origin + window.location.pathname;
+  const shortUrl = `${base}?c=${code}`;
+
+  urlInput.value = '';
+  codeInput.value = '';
+
+  const feedback = document.getElementById('create-feedback');
+  feedback.classList.remove('hidden');
+  feedback.classList.add('flex');
+  document.getElementById('created-url').value = shortUrl;
+  await navigator.clipboard.writeText(shortUrl).catch(() => {});
+
+  await viewDashboard();
+}
+
+async function actionDelete(id) {
+  if (!confirm('このリンクを削除しますか？\nクリックデータも削除されます。')) return;
+  await sb.from('links').delete().eq('id', id);
+  await viewDashboard();
+}
+
+async function copyToClipboard(text, btn) {
+  await navigator.clipboard.writeText(text).catch(() => {});
+  const orig = btn.textContent;
+  btn.textContent = '✓';
+  setTimeout(() => { btn.textContent = orig; }, 1500);
+}
+
+// ============================================================
+// Redirect
+// ============================================================
+async function handleRedirect(code) {
+  viewRedirect('');
+  const { data, error } = await sb
+    .from('links')
+    .select('id, long_url')
+    .eq('short_code', code)
+    .single();
+
+  if (error || !data) { viewNotFound(); return; }
+
+  viewRedirect(data.long_url);
+
+  // Track click (fire and forget)
+  sb.from('clicks').insert({
+    link_id: data.id,
+    referrer: document.referrer || null,
+    user_agent: navigator.userAgent,
+  }).then(() => {});
+
+  // Redirect immediately
+  window.location.replace(data.long_url);
+}
+
+// ============================================================
+// Helpers
+// ============================================================
+function randomCode(len = 6) {
+  const c = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  return Array.from({ length: len }, () => c[Math.floor(Math.random() * c.length)]).join('');
+}
+
+function escHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function escAttr(s) {
+  return String(s).replace(/'/g, "\\'");
+}
+
+function tryHostname(url) {
+  try { return new URL(url).hostname; }
+  catch { return url; }
+}
+
+function formatDate(iso) {
+  return new Date(iso).toLocaleString('ja-JP', {
+    month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit'
+  });
+}
+
+// ============================================================
+// Init
+// ============================================================
+async function init() {
+  if (!isConfigured()) {
+    viewSetup();
+    return;
+  }
+
+  initSupabase();
+
+  const code = new URLSearchParams(window.location.search).get('c');
+  if (code) {
+    await handleRedirect(code);
+    return;
+  }
+
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) {
+    await viewDashboard();
+  } else {
+    viewLogin();
+  }
+}
+
+init();
+</script>
 </body>
 </html>
